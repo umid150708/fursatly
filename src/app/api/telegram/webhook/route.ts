@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { ingestEventFromText } from '@/services/event-ingestion';
 import { verifyConnectToken } from '@/lib/connect-token';
+import { isOwnChannel, ownChannel } from '@/lib/own-channel';
 
 // Vercel: short-running, but still cap it
 export const maxDuration = 60;
@@ -118,8 +119,16 @@ export async function POST(req: Request) {
   try {
     const body = await req.json();
 
-    // Cap payload sizes — refuse anything wildly large that could be a DoS attempt
     const message = body.message || body.channel_post;
+
+    // The bot is an admin of our own channel, so every post the crons make comes
+    // back here as a `channel_post`. Not an opportunity: skip before any LLM call.
+    // Answer 200 so Telegram doesn't redeliver.
+    if (isOwnChannel(message?.chat, ownChannel())) {
+      return NextResponse.json({ status: 'ignored', reason: 'own_channel' });
+    }
+
+    // Cap payload sizes — refuse anything wildly large that could be a DoS attempt
     if (!message || typeof message.text !== 'string') {
       return NextResponse.json({ status: 'ignored', reason: 'no text provided' });
     }
