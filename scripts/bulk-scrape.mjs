@@ -15,6 +15,8 @@ import { createClient } from '@supabase/supabase-js';
 import { loadEnv, groqKeys } from './lib/env.mjs';
 import { GroqClient, parseJSON } from './lib/groq.mjs';
 import { findDuplicate } from '../src/pipeline/dedupe.mjs';
+import { LISTING_LANGUAGE_RULES } from '../src/pipeline/prompts.mjs';
+import { ensureEnglishFields } from '../src/pipeline/english-fields.mjs';
 
 // ── Config ────────────────────────────────────────────────────────────────────
 
@@ -165,6 +167,7 @@ Rules:
 - apply_url: copy the most relevant URL or email from the "URLs / contacts found" list above — the one a student would click to apply or learn more. If the list is empty, return null.
 - deadline: ISO date ONLY if explicitly stated — otherwise null
 - age: only if explicitly stated — otherwise null
+${LISTING_LANGUAGE_RULES}
 - NEVER invent information
 
 Post:
@@ -188,6 +191,11 @@ async function ingestPost(text, stats) {
     stats.skipped++;
     return 'skipped_ad';
   }
+
+  // English mode shows title and location as stored; ask once more if either is still Uzbek/Russian.
+  const english = await ensureEnglishFields(extracted, async (prompt) => parseJSON(await callGroq(prompt, 200)));
+  extracted.title = english.title;
+  extracted.location = english.location ?? extracted.location;
 
   if (DRY_RUN) {
     stats.wouldInsert++;

@@ -11,6 +11,8 @@
  */
 
 import { callLLM, parseJSON } from '@/pipeline/groq';
+import { LISTING_LANGUAGE_RULES } from '@/pipeline/prompts.mjs';
+import { ensureEnglishFields } from '@/pipeline/english-fields.mjs';
 
 export interface ExtractEventDetailsInput {
   text: string;
@@ -108,11 +110,9 @@ Rules:
     3. Else prefer a t.me/ link
     4. Else fall back to an @handle (prefix it with https://t.me/ if it looks like a Telegram channel)
   If is_valid_opportunity is false, set apply_url to null.
-- title: use original if present, otherwise write a short factual title — NEVER marketing language
-- location: country or city if clearly stated, otherwise "International" or "Online"
+${LISTING_LANGUAGE_RULES}
 - deadline: ISO date (YYYY-MM-DD) ONLY if explicitly stated in the post — otherwise null. If the post gives a day and month but no year, use the next such date on or after today
 - age.min / age.max: only if explicitly stated — otherwise null
-- language: the language the event itself is conducted in, not the post language
 - category: pick the single best match from the allowed list
 - NEVER invent information — if uncertain, return null for that field
 
@@ -125,5 +125,13 @@ export async function extractEventDetails(
   const contactInfo = extractContactInfo(input.text);
   const today = new Date().toISOString().slice(0, 10);
   const raw = await callLLM(EXTRACTION_PROMPT(input.text, contactInfo, today), 600);
-  return parseJSON<ExtractEventDetailsOutput>(raw);
+  const details = parseJSON<ExtractEventDetailsOutput>(raw);
+  if (!details.is_valid_opportunity) return details; // rejected posts need no rewrite
+
+  // English mode shows title and location exactly as stored, and the model does not always
+  // obey the prompt: ask once more when either still reads as Uzbek or Russian.
+  const english = await ensureEnglishFields(details, async (prompt) =>
+    parseJSON<{ title?: string; location?: string }>(await callLLM(prompt, 200)),
+  );
+  return { ...details, title: english.title, location: english.location ?? details.location };
 }

@@ -10,12 +10,17 @@
  *               paid-placement marker (src/pipeline/promo.mjs)
  *   duplicates  the ingestion rules replayed over the live table: sure matches,
  *               and suspects for the agent to judge
+ *   language    text that is not in the language the page shows, found in the listing data and
+ *               in the server-rendered pages in English mode (scripts/lib/language-audit.mjs)
+ *   readThrough a few live listings, a different slice each day, for the agent to read like a visitor
  *   issues      one line per thing that needs a look
  *
  * State lives in ~/.fursatly-watchdog/ (outside the repo):
  *   node scripts/watchdog.mjs                    → report (also saved to reports/)
  *   node scripts/watchdog.mjs --mark-reviewed    → the last report is handled; move the cursor
  *   node scripts/watchdog.mjs --not-duplicate A B → never suspect listings A and B again
+ *   node scripts/watchdog.mjs --accept-language <listing id | /page/path> "<text>"
+ *                                                → that text is right as written; stop suspecting it
  */
 
 import { execFileSync } from 'node:child_process';
@@ -26,6 +31,7 @@ import { fileURLToPath } from 'node:url';
 import { loadEnv } from './lib/env.mjs';
 import { paidPromotionMarker } from '../src/pipeline/promo.mjs';
 import { findDuplicate, suspectDuplicates } from '../src/pipeline/dedupe.mjs';
+import { acceptKey, auditHtml, auditListings, readThrough } from './lib/language-audit.mjs';
 
 const SITE = 'https://fursatly.uz';
 const REPO = fileURLToPath(new URL('..', import.meta.url));
@@ -51,6 +57,13 @@ if (args[0] === '--not-duplicate') {
   state.notDuplicates = [...new Set([...(state.notDuplicates ?? []), pairKey(args[1], args[2])])];
   saveState();
   console.log(`Recorded ${args[1]} and ${args[2]} as different listings.`);
+  process.exit(0);
+}
+if (args[0] === '--accept-language') {
+  if (args.length !== 3) { console.error('Usage: --accept-language <listing id | /page/path> "<text>"'); process.exit(1); }
+  state.languageOk = [...new Set([...(state.languageOk ?? []), acceptKey(args[1], args[2])])];
+  saveState();
+  console.log(`Accepted "${args[2]}" on ${args[1]} as written.`);
   process.exit(0);
 }
 
@@ -82,7 +95,7 @@ const db = (path) =>
 const linkOf = (description) => [...String(description ?? '').matchAll(/🔗\s*(\S+)/g)].map((m) => m[1]);
 let live = [];
 try {
-  live = await db('events?select=id,title,source,location,deadline,description,created_at,research_data&is_active=eq.true&order=created_at.asc&limit=5000');
+  live = await db('events?select=id,title,source,location,language,age_min,age_max,deadline,description,created_at,research_data&is_active=eq.true&order=created_at.asc&limit=5000');
 } catch (err) {
   issues.push(`database: ${err.message}`);
 }
@@ -165,6 +178,46 @@ for (const e of live) {
 if (report.duplicates.length) issues.push(`${report.duplicates.length} duplicate(s) live — scripts/dedupe-events.mjs --apply`);
 if (report.suspects.length) issues.push(`${report.suspects.length} suspected duplicate pair(s) to judge`);
 if (report.newListings.length) issues.push(`${report.newListings.length} new listing(s) to review for ads`);
+
+// ── Language: English-mode text that is not English, and the other two locales ───────────
+// A guest opens the site in English, so the server-rendered HTML is what they first see.
+const accepted = new Set(state.languageOk ?? []);
+const listingFindings = auditListings(live, accepted);
+const leakyRows = new Set(listingFindings.filter((f) => f.kind === 'uzbek' || f.kind === 'cyrillic').map((f) => f.id));
+const eventPath = (e) => `/event/${e.research_data?.slug ?? e.id}`;
+const languagePages = [
+  '/', '/auth', '/event/no-such-listing', // the 404 page speaks too
+  ...live.slice(-4).map(eventPath), // the newest listings
+  ...live.filter((e) => leakyRows.has(e.id)).slice(0, 4).map(eventPath), // some that leak in the data
+].filter((p, i, all) => all.indexOf(p) === i);
+const pageFindings = [];
+for (const path of languagePages) {
+  try {
+    const res = await fetch(`${SITE}${path}`, { redirect: 'follow', signal: AbortSignal.timeout(30_000) });
+    pageFindings.push(...auditHtml(await res.text(), path, accepted));
+  } catch { /* an unreachable page is reported above */ }
+}
+report.language = {
+  listings: listingFindings.filter((f) => f.kind !== 'placeholder'),
+  placeholders: listingFindings.filter((f) => f.kind === 'placeholder'),
+  pages: pageFindings,
+  pagesChecked: languagePages,
+};
+const leakyListings = new Set(report.language.listings.map((f) => f.id));
+if (leakyListings.size) issues.push(`language: ${report.language.listings.length} suspect text(s) in ${leakyListings.size} listing(s) — report.language.listings`);
+if (pageFindings.length) issues.push(`language: ${pageFindings.length} suspect text(s) on ${new Set(pageFindings.map((f) => f.url)).size} live page(s) — report.language.pages`);
+if (report.language.placeholders.length) issues.push(`placeholders: ${report.language.placeholders.length} filler phrase(s) in listing data — report.language.placeholders`);
+
+// An apply link that is Fursatly's own channel sends students nowhere (seen 2026-12-01).
+for (const e of live) {
+  if (/t\.me\/fursatly\b/i.test(`${linkOf(e.description).join(' ')} ${e.research_data?.officialWebsite ?? ''}`)) {
+    issues.push(`link: listing ${e.id} "${e.title}" applies to Fursatly's own Telegram channel`);
+  }
+}
+
+// A few listings to read like a visitor: the problems no regex finds (an off-topic video,
+// a wrong language label, filler). A different slice each day.
+report.readThrough = readThrough(live, Math.floor(Date.now() / DAY));
 
 report.issues = issues;
 report.ok = issues.length === 0;

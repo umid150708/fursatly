@@ -1,6 +1,24 @@
 /** Unit tests for the shared enrichment quality rules. */
 import { describe, it, expect } from 'vitest';
-import { detectFunding, qualityGate } from '../src/pipeline/quality.mjs';
+import { detectFunding, qualityGate, placeholderMarker } from '../src/pipeline/quality.mjs';
+
+describe('placeholderMarker', () => {
+  it.each([
+    ["The program's exact duration is not specified, but it is described as a summer program", 'not specified'],
+    ['Age: The grant is open to applicants of all ages (0-100 years old)', '0-100 years'],
+    ['Deadline: undefined', 'undefined'],
+    ['Opens in NaN days', 'NaN'],
+    ['[object Object]', '[object Object]'],
+  ])('finds the filler in "%s"', (text, marker) => {
+    expect(placeholderMarker(text)).toBe(marker);
+  });
+
+  it('leaves real facts alone', () => {
+    expect(placeholderMarker('Ages 15 to 18, open to students in Uzbekistan')).toBeNull();
+    expect(placeholderMarker('12-week summer research placement with a monthly stipend')).toBeNull();
+    expect(placeholderMarker(null)).toBeNull();
+  });
+});
 
 describe('detectFunding', () => {
   it('detects Full from any language signal', () => {

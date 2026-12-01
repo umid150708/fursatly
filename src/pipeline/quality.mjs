@@ -55,3 +55,18 @@ export function qualityGate(event, research) {
   }
   return { pass: true, reason: '' };
 }
+
+/**
+ * Filler the enrichment prompt forbids and render glitches, as they reached live pages:
+ * "…exact duration is not specified", "open to applicants of all ages (0-100 years old)"
+ * (the 0–100 column defaults, read back as prose), a literal "undefined" or "NaN".
+ * The daily audit reports them as suspects; a person or the agent decides what to do.
+ * @param {unknown} text
+ * @returns {string | null} the marker found, or null
+ */
+export function placeholderMarker(text) {
+  const m = String(text ?? '').match(
+    /\b(?:not (?:specified|provided|stated|available)|no information|undefined|NaN)\b|\[object Object\]|\b0\s*(?:-|–|to)\s*100 years\b/i,
+  );
+  return m ? m[0] : null;
+}

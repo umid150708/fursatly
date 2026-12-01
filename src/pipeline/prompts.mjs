@@ -39,7 +39,35 @@ Rules:
 - competitionTips: actionable steps a student can take BEFORE applying. Not "work hard". Not "be yourself". Not generic resume advice that applies to every opportunity. Each tip must be at least 6 words AND specific to THIS opportunity's domain. If the source gives you nothing program-specific, return [] — empty is better than filler.
 - confidence: 0.0–1.0 based on clarity of source. If source is < 100 chars of real content, max confidence is 0.3.
 - officialWebsite: the application/info URL. Check the description first — if it contains a 🔗 line, that IS the URL, copy it exactly. Otherwise use any URL in the description text. If none is present but you recognise the program, provide the correct official URL from your knowledge. Return null only if you genuinely cannot determine it.
-- Arrays may be empty [] if there is genuinely nothing to add. EMPTY IS BETTER THAN FABRICATED.`;
+- Arrays may be empty [] if there is genuinely nothing to add. EMPTY IS BETTER THAN FABRICATED.
+- Write every field in English, whatever language the title and description are in. Refer to the opportunity by its English title; keep a proper name as written, but never quote a name in Uzbek or Russian.`;
+}
+
+/**
+ * How extraction must write the three fields the site shows as they are in English mode.
+ * Shared by the serverless extractor (src/ai/flows/extract-event-details-flow.ts) and the
+ * local bulk runner (scripts/bulk-scrape.mjs). Before this, "title: use original" and no rule
+ * at all for location let Uzbek titles and place names ("Ko'mak loyihasi", "Toshkent", "AQSH")
+ * onto the English site, and international programmes got "language: Uzbek" from the post.
+ */
+export const LISTING_LANGUAGE_RULES = `- title: the programme's name in English. If the post already gives an English name, use it exactly. If the post names it only in Uzbek or Russian, translate it into natural English, keeping proper nouns, acronyms and brand names ("Stenford" is "Stanford"). If the post gives no name, write a short factual English title — NEVER marketing language
+- location: the country or city in English — "Finland", "Tashkent, Uzbekistan", "USA", never "Finlandiya", "Toshkent", "AQSH". For a place inside Uzbekistan, end with ", Uzbekistan". If none is clearly stated, "International" or "Online"
+- language: the language the programme itself runs in, not the language of the post. A programme abroad is "English" unless the post says otherwise`;
+
+/**
+ * The follow-up question for a title or location that still came back in Uzbek or Russian
+ * (the model is not always obedient — see english-fields.mjs).
+ */
+export function englishFieldsPrompt({ title, location }) {
+  return `Fursatly shows opportunity listings to students in English, so the title and the location must be English. Rewrite the two fields below.
+
+${JSON.stringify({ title, location: location ?? '' }, null, 2)}
+
+Rules:
+- Translate Uzbek or Russian words into natural English. Keep proper nouns, acronyms and brand names as they are, and correct a transliterated one ("Stenford" → "Stanford").
+- Places in English: Toshkent → Tashkent, O'zbekiston → Uzbekistan, AQSH → USA, Finlandiya → Finland, Xorazm → Khorezm. For a place inside Uzbekistan, end with ", Uzbekistan" (Andijon → "Andijan, Uzbekistan").
+- A field that is already English comes back unchanged. An empty location stays empty.
+- Return ONLY a JSON object: {"title": "...", "location": "..."}`;
 }
 
 /** Translate the enriched fields into Uzbek (Latin) or Russian. */

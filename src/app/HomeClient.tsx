@@ -10,7 +10,7 @@ import { useCollection } from '@/supabase/use-collection';
 import { translateSource, translateLanguage, type Locale } from '@/lib/translations';
 import { catHue } from '@/lib/categoryColor';
 import { canonicalSource, rawSourcesFor } from '@/lib/canonicalCategory';
-import { EVENT_LIST_SELECT, mapEventListRow } from '@/lib/event-list';
+import { EVENT_LIST_SELECT, mapEventListRow, locationBucket } from '@/lib/event-list';
 import { eventSlug } from '@/lib/event-path';
 import { pickLead, closingThisWeek, inBrief, deadlineForecast } from '@/lib/front-page';
 import { MONTHS, formatDate, deadlineMs, daysUntil, daysLeftLabel, isExpired, openDeadlineFilter } from '@/lib/dates';
@@ -32,23 +32,6 @@ export interface LeadDetail {
   en: string | null;
   uz: string | null;
   ru: string | null;
-}
-
-/**
- * Classify an event's free-text location into a coarse region bucket so the
- * location filter actually matches the data (the DB has ~40 messy values like
- * "International", "O'zbekiston", "USA (Online)"). Returns null for blank/unknown
- * locations so they only surface under "All".
- */
-const UZ_RE = /o['`´‘’ʻ]?zbek|uzbek|toshkent|tashkent|samarq|samarkand|buxor|bukhara|xorazm|khorezm|qashqa|surxon|farg'?ona|fergana|andijon|namangan|navoiy|jizzax|sirdaryo|nukus|qoraqal|karakalpak/;
-const ONLINE_RE = /online|onlayn|remote|masofa|virtual/;
-type LocBucket = 'uz' | 'online' | 'abroad';
-function locationBucket(loc?: string | null): LocBucket | null {
-  const s = (loc || '').trim().toLowerCase();
-  if (!s) return null;
-  if (UZ_RE.test(s)) return 'uz';       // local (incl. "O'zbekiston (Onlayn)")
-  if (ONLINE_RE.test(s)) return 'online';
-  return 'abroad';                       // International, USA, Germany, …
 }
 
 const DAY = 86_400_000;

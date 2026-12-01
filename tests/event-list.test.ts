@@ -1,6 +1,6 @@
 /** Unit tests for the trimmed homepage list row mapping — pure. */
 import { describe, it, expect } from 'vitest';
-import { EVENT_LIST_SELECT, mapEventListRow } from '../src/lib/event-list';
+import { EVENT_LIST_SELECT, mapEventListRow, locationBucket } from '../src/lib/event-list';
 
 describe('EVENT_LIST_SELECT', () => {
   it('never pulls the whole research_data blob', () => {
@@ -36,5 +36,32 @@ describe('mapEventListRow', () => {
     expect(mapped.research_data.translations.uz).toBeUndefined();
     // the optional-chain reads in components must not throw
     expect(mapped.research_data?.translations?.uz?.title || mapped.title).toBe('X');
+  });
+});
+
+describe('locationBucket', () => {
+  it('keeps every Uzbek spelling the table already holds in the Uzbekistan bucket', () => {
+    for (const loc of ["O'zbekiston", 'O‘zbekiston', 'Toshkent', "O'zbekiston (Onlayn)", 'Xorazm, Qashqadaryo va Surxondaryo',
+      "Farg'ona", 'Andijon', 'Namangan', 'Navoiy', 'Jizzax', 'Sirdaryo', 'Nukus', 'Samarqand', 'Buxoro']) {
+      expect(locationBucket(loc), loc).toBe('uz');
+    }
+  });
+
+  it('puts the English spellings new listings carry in the same bucket', () => {
+    for (const loc of ['Uzbekistan', 'Tashkent', 'Tashkent, Uzbekistan', 'Andijan', 'Navoi', 'Kashkadarya', 'Surkhandarya',
+      'Jizzakh', 'Syrdarya', 'Fergana', 'Namangan', 'Samarkand', 'Bukhara', 'Khiva', 'Urgench', 'Termez', 'Kokand', 'Margilan',
+      'Gulistan', 'Karakalpakstan', 'Khorezm']) {
+      expect(locationBucket(loc), loc).toBe('uz');
+    }
+  });
+
+  it('leaves online, abroad and blank alone', () => {
+    expect(locationBucket('Online')).toBe('online');
+    expect(locationBucket('USA (Virtual)')).toBe('online');
+    for (const loc of ['International', 'Finland', 'USA', 'Vienna, Austria', 'Abu Dhabi, UAE', 'South Korea']) {
+      expect(locationBucket(loc), loc).toBe('abroad');
+    }
+    expect(locationBucket('')).toBeNull();
+    expect(locationBucket(null)).toBeNull();
   });
 });

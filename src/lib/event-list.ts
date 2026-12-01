@@ -34,3 +34,28 @@ export function mapEventListRow(row: any): any {
     },
   };
 }
+
+/**
+ * Uzbek places, in the Uzbek spelling AND the English one. Listings are written in English
+ * now (src/pipeline/english-fields.mjs), so "Andijan", "Navoi" and "Kashkadarya" must land
+ * in the same bucket "Andijon", "Navoiy" and "Qashqadaryo" always did.
+ */
+const UZ_RE =
+  /o['`´‘’ʻ]?zbek|uzbek|toshkent|tashkent|samarq|samarkand|buxor|bukhara|xorazm|khorezm|qashqa|kashkadar|surxon|surkhandar|farg'?ona|fergana|andijon|andijan|namangan|navoi|jizzax|jizzakh|sirdaryo|syrdar|nukus|qoraqal|karakalpak|urganch|urgench|xiva|khiva|termiz|termez|qo'?qon|kokand|marg'?ilon|margilan|guliston|gulistan/;
+const ONLINE_RE = /online|onlayn|remote|masofa|virtual/;
+
+export type LocBucket = 'uz' | 'online' | 'abroad';
+
+/**
+ * Classify an event's free-text location into a coarse region bucket so the
+ * location filter actually matches the data (the DB has ~40 messy values like
+ * "International", "O'zbekiston", "USA (Online)"). Returns null for blank/unknown
+ * locations so they only surface under "All".
+ */
+export function locationBucket(loc?: string | null): LocBucket | null {
+  const s = (loc || '').trim().toLowerCase();
+  if (!s) return null;
+  if (UZ_RE.test(s)) return 'uz'; // local (incl. "O'zbekiston (Onlayn)")
+  if (ONLINE_RE.test(s)) return 'online';
+  return 'abroad'; // International, USA, Germany, …
+}
