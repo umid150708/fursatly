@@ -2,16 +2,16 @@
  * GET /api/cron/cleanup
  *
  * Deletes every event whose deadline has passed, active or not.
- * Runs daily at 03:00 UTC via Vercel cron. The per-minute pg_cron job in
- * supabase/migrations/20261102120000_expire_events_every_minute.sql does the
- * exact-time deletes; this run is the backstop.
- *
- * Deadline is a zone-less UTC timestamp, so it compares correctly with the ISO
- * "now" below.
+ * Runs daily at 03:00 UTC via Vercel cron, as the backstop: the 10-minute enrich
+ * run (cron-job.org) sweeps the same way, and the optional per-minute pg_cron job
+ * in supabase/migrations/20261102120000_expire_events_every_minute.sql (git
+ * ignores that folder) does it at the exact moment once it is installed.
+ * The delete itself is src/pipeline/expire-events.ts.
  */
 
 import { NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
+import { deleteExpiredEvents } from '@/pipeline/expire-events';
 
 // Vercel Hobby max timeout (single DELETE query — runs in well under a second).
 export const maxDuration = 60;
@@ -39,23 +39,13 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
 
-  const supabase = db();
-  const now = new Date().toISOString();
-
-  // Hard-delete every event whose deadline has passed (active or not)
-  const { data, error } = await supabase
-    .from('events')
-    .delete()
-    .not('deadline', 'is', null)
-    .lte('deadline', now)
-    .select('id, title');
-
-  if (error) {
-    console.error('[Cleanup] Failed:', error.message);
-    return NextResponse.json({ error: error.message }, { status: 500 });
+  try {
+    const deleted = await deleteExpiredEvents(db());
+    console.log(`[Cleanup] Deleted ${deleted.length} expired events`);
+    return NextResponse.json({ ok: true, deleted: deleted.length });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    console.error('[Cleanup] Failed:', message);
+    return NextResponse.json({ error: message }, { status: 500 });
   }
-
-  const count = data?.length ?? 0;
-  console.log(`[Cleanup] Deleted ${count} expired events`);
-  return NextResponse.json({ ok: true, deleted: count });
 }
