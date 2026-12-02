@@ -1,10 +1,13 @@
 /**
  * GET /api/cron/enrich-backfill
  *
- * Daily deep re-enrichment: finds ACTIVE events whose research is thin
- * (few tips / eligibility / key details) and re-runs them through the ONE
+ * Deep re-enrichment, once per new listing: finds ACTIVE events created in the
+ * last two days whose research is thin (few tips / eligibility / key details),
+ * that have not had their second pass yet, and re-runs them through the ONE
  * enrichment pipeline (src/pipeline/enrich.ts) — the same Groq path as every
  * other enrich route. No separate implementation, no separate provider.
+ * enrichEvent stamps research_data.deepPassAt, so a listing is never picked
+ * twice (see src/pipeline/backfill-queue.ts for why).
  *
  * Auth matches the sibling crons: Vercel's Bearer header or ?secret=<CRON_SECRET>.
  */
@@ -12,6 +15,7 @@
 import { NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { enrichEvent } from '@/pipeline/enrich';
+import { pickForBackfill } from '@/pipeline/backfill-queue';
 
 export const maxDuration = 60;
 export const dynamic = 'force-dynamic';
@@ -24,12 +28,6 @@ function db() {
     process.env.SUPABASE_SERVICE_ROLE_KEY!,
     { auth: { persistSession: false } },
   );
-}
-
-function isThin(rd: any): boolean {
-  return (rd?.competitionTips?.length     ?? 0) < 3
-      || (rd?.eligibilityCriteria?.length ?? 0) < 3
-      || (rd?.keyDetails?.length          ?? 0) < 3;
 }
 
 export async function GET(request: Request) {
@@ -48,17 +46,17 @@ export async function GET(request: Request) {
   const supabase = db();
   const { data: active } = await supabase
     .from('events')
-    .select('id, research_data')
+    .select('id, created_at, research_data')
     .eq('is_active', true)
     .order('created_at', { ascending: false })
     .limit(60);
 
-  const thin = (active ?? []).filter(e => isThin(e.research_data)).slice(0, BATCH_SIZE);
+  const thin = pickForBackfill(active ?? [], new Date(), BATCH_SIZE);
   if (!thin.length) {
     return NextResponse.json({ ok: true, processed: 0, message: 'Nothing thin to re-enrich' });
   }
 
-  const results = await Promise.allSettled(thin.map(e => enrichEvent(e.id)));
+  const results = await Promise.allSettled(thin.map(e => enrichEvent(e.id, { deepPass: true })));
   const ok = results.filter(r => r.status === 'fulfilled').length;
 
   console.log(`[Enrich-Backfill] ${ok}/${thin.length} re-enriched`);

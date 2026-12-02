@@ -52,7 +52,7 @@ Built with Next.js 15 (App Router), Supabase, Groq and Gemini.
 | `/api/cron/scrape` | Daily 02:00 UTC | Pulls last 24h of posts from a rotating set of Telegram channels (day-rotated, per-channel capped) |
 | `/api/cron/cleanup` | Daily 03:00 UTC | Backstop: removes inactive expired listings |
 | `/api/cron/enrich` | Daily 04:00 UTC (+ every 10 min via cron-job.org) | Enriches queued events |
-| `/api/cron/enrich-backfill` | Daily 04:30 UTC | Backfills missing translations and slugs |
+| `/api/cron/enrich-backfill` | Daily 04:30 UTC | Gives each new listing whose research came out thin one deep re-enrichment pass (`deepPassAt`), within two days of creation |
 | `/api/cron/reminders` | Daily 05:00 UTC | DMs saved-event deadline reminders (3 days and 1 day before) |
 | `/api/cron/broadcast` | Daily 06:00 UTC | Posts up to 5 new opportunities to the Telegram channel (`TELEGRAM_CHANNEL`), in Uzbek and English |
 | `/api/cron/digest` | Mon 07:00 UTC | Posts a weekly "closing this week" roundup to the Telegram channel |
