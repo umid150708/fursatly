@@ -39,28 +39,28 @@ Built with Next.js 15 (App Router), Supabase, Groq and Gemini.
 | Component | Tech |
 |---|---|
 | Frontend | Next.js 15, React 19, Tailwind, shadcn/ui |
-| Database | Supabase Postgres (with `pg_cron` for expiry) |
+| Database | Supabase Postgres (optional `pg_cron` job for exact-time expiry) |
 | Hosting | Vercel |
 | Extraction and enrichment | Groq `qwen/qwen3.8-27b`, 6-key rotation; Gemini `gemini-3.6-flash` as fallback |
 | Mentor chat | Gemini first, Groq as fallback |
-| Scheduling | Vercel crons, cron-job.org (every 10 min for enrichment), per-minute `pg_cron` job for expiry |
+| Scheduling | Vercel crons, cron-job.org (every 10 min: enrichment and the expiry sweep), optional per-minute `pg_cron` job for exact-time expiry |
 
 ## Cron schedule
 
 | Path | Frequency | What it does |
 |---|---|---|
 | `/api/cron/scrape` | Daily 02:00 UTC | Pulls last 24h of posts from a rotating set of Telegram channels (day-rotated, per-channel capped) |
-| `/api/cron/cleanup` | Daily 03:00 UTC | Backstop: removes inactive expired listings |
-| `/api/cron/enrich` | Daily 04:00 UTC (+ every 10 min via cron-job.org) | Enriches queued events |
+| `/api/cron/cleanup` | Daily 03:00 UTC | Backstop: deletes every listing whose deadline has passed, live or not |
+| `/api/cron/enrich` | Daily 04:00 UTC (+ every 10 min via cron-job.org) | First deletes listings whose deadline has passed, then enriches queued events |
 | `/api/cron/enrich-backfill` | Daily 04:30 UTC | Gives each new listing whose research came out thin one deep re-enrichment pass (`deepPassAt`), within two days of creation |
 | `/api/cron/reminders` | Daily 05:00 UTC | DMs saved-event deadline reminders (3 days and 1 day before) |
 | `/api/cron/broadcast` | Daily 06:00 UTC | Posts up to 5 new opportunities to the Telegram channel (`TELEGRAM_CHANNEL`), in Uzbek and English |
 | `/api/cron/digest` | Mon 07:00 UTC | Posts a weekly "closing this week" roundup to the Telegram channel |
-| Supabase `pg_cron` | Every minute | Deletes events as soon as their deadline passes |
+| Supabase `pg_cron` (optional) | Every minute | Deletes events the minute their deadline passes; without it the 10-minute enrich run does the same within ten minutes |
 
 All cron routes require `?secret=<CRON_SECRET>` query param or `Authorization: Bearer <CRON_SECRET>` header.
 
-The per-minute expiry job lives in `supabase/migrations/`. That folder is gitignored and the SQL is applied by hand in the Supabase SQL Editor, so a deploy does not run it.
+The per-minute expiry job lives in `supabase/migrations/`. That folder is gitignored and the SQL is applied by hand in the Supabase SQL Editor, so a deploy does not run it. Until it is installed, the 10-minute enrich run and the daily cleanup delete expired listings, and every page hides one at its deadline either way.
 
 ## Environment variables
 

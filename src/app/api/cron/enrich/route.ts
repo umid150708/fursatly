@@ -12,6 +12,8 @@
  *
  * Queue signal: is_active = false AND research_data IS NULL → fresh queue
  * Also enriches: active events missing translations.ru → translation backfill
+ * Also deletes: events whose deadline has passed, first thing on every run, so an
+ * expired listing is gone within ten minutes (src/pipeline/expire-events.ts).
  *
  * After enrichment: is_active = true, research_data = { ...enriched, translations }
  */
@@ -20,6 +22,7 @@ import { NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { enrichEvent } from '@/pipeline/enrich';
 import { enrichQueueQuery, MAX_ATTEMPTS } from '@/pipeline/enrich-queue';
+import { deleteExpiredEvents } from '@/pipeline/expire-events';
 
 // Vercel: extend the serverless timeout to the Hobby-plan max (60s).
 export const maxDuration = 60;
@@ -51,6 +54,16 @@ export async function GET(request: Request) {
   }
 
   const supabase = db();
+
+  // Housekeeping first: delete listings whose deadline has passed. A failed sweep never stops enrichment,
+  // and an expired row in the queue is deleted here instead of being enriched for nothing.
+  let expired = 0;
+  try {
+    expired = (await deleteExpiredEvents(supabase)).length;
+    if (expired) console.log(`[Enrich] Deleted ${expired} expired events`);
+  } catch (err: unknown) {
+    console.error('[Enrich] Expiry sweep failed:', err instanceof Error ? err.message : String(err));
+  }
 
   // Priority 1: events still in queue (never enriched)
   const { data: queueEvents } = await enrichQueueQuery(supabase, BATCH_SIZE * 3);
@@ -89,7 +102,7 @@ export async function GET(request: Request) {
   }
 
   if (!candidates.length) {
-    return NextResponse.json({ ok: true, processed: 0, message: 'Nothing to do' });
+    return NextResponse.json({ ok: true, processed: 0, expired, message: 'Nothing to do' });
   }
 
   // Process in PARALLEL so the cron finishes inside Vercel's 60s window
@@ -125,5 +138,5 @@ export async function GET(request: Request) {
   const failed = flat.filter((r: any) => r.status === 'failed' || r.status === 'rejected').length;
 
   console.log(`[Enrich] ${ok} ok, ${failed} failed`);
-  return NextResponse.json({ ok: true, processed: ok, failed, results: flat });
+  return NextResponse.json({ ok: true, processed: ok, failed, expired, results: flat });
 }
