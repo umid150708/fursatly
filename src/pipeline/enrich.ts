@@ -23,6 +23,7 @@ import { resolveApplyLink } from './resolve-link.mjs';
 import { researchPrompt, translationPrompt } from './prompts.mjs';
 import { findYouTubeVideos } from './youtube.mjs';
 import { detectFunding, qualityGate } from './quality.mjs';
+import { deepPassMark } from './backfill-queue';
 import { slugify } from '@/lib/slug';
 
 function db() {
@@ -58,6 +59,7 @@ interface ResearchData {
   translations?:         { uz?: UzTranslation; ru?: RuTranslation };
   preparationResources?: VideoResource[];
   lastEnrichedAt:        string;
+  deepPassAt?:           string;         // set by the enrich-backfill cron's one second pass (see backfill-queue.ts)
   slug?:                 string;         // clean URL segment (see src/lib/slug.ts)
 }
 
@@ -79,7 +81,7 @@ interface RuTranslation {
 
 // ── Main export ───────────────────────────────────────────────────────────────
 
-export async function enrichEvent(eventId: string): Promise<void> {
+export async function enrichEvent(eventId: string, opts: { deepPass?: boolean } = {}): Promise<void> {
   const supabase = db();
 
   const { data: event, error: fetchErr } = await supabase
@@ -101,6 +103,8 @@ export async function enrichEvent(eventId: string): Promise<void> {
 
   research.confidence     = Math.max(0, Math.min(1, Number(research.confidence) || 0.5));
   research.lastEnrichedAt = new Date().toISOString();
+  const deepPassAt = deepPassMark(existing, opts.deepPass === true, new Date());
+  if (deepPassAt) research.deepPassAt = deepPassAt;
 
   // ── Step 2: Translate to Uzbek (silent failure) ────────────────────────────
   const fieldsToTranslate = {
